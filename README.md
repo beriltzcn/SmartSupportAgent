@@ -1,32 +1,32 @@
 # SmartSupportAgent
 
-.NET 10, `Microsoft.Extensions.AI` ve Google Gemini API (`Google.GenAI`) kullanılarak geliştirilmiş, araç çağırma (tool/function calling) ve insan onaylı aksiyon (human-in-the-loop) destekli müşteri destek asistanı.
+A .NET 10 customer support AI agent built with `Microsoft.Extensions.AI` and the Google Gemini API (`Google.GenAI`), featuring function/tool calling and a human-in-the-loop approval flow.
 
-## Özellikler
+## Features
 
-- **Sipariş Sorgulama (`GetOrderById`):** Müşteri mesajındaki sipariş numarasını algılayıp sipariş ve kargo bilgilerini getirir.
-- **İade Uygunluk Kontrolü (`CheckReturnEligibility`):** Teslim durumu ve 14 günlük iade süresini C# iş kurallarıyla doğrular.
-- **Onaylı Cevap Taslağı (`SaveDraftReply`):** Oluşturulan Türkçe yanıt taslağını kullanıcı onayına sunar (`e/h`) ve onaylanırsa `drafts/` klasörüne kaydeder.
+- **Order Lookup (`GetOrderById`):** Detects order IDs from incoming customer messages and retrieves order and shipping details.
+- **Return Eligibility Check (`CheckReturnEligibility`):** Validates delivery status and the 14-day return window using deterministic C# business logic.
+- **Human-in-the-Loop Draft Approval (`SaveDraftReply`):** Presents the generated reply draft for user confirmation (`e/h`) before saving it to the `drafts/` directory.
 
-## Kullanılan Teknolojiler
+## Tech Stack
 
 - .NET 10 Console App
 - [`Google.GenAI`](https://www.nuget.org/packages/Google.GenAI) (`gemini-3.5-flash-lite`)
 - [`Microsoft.Extensions.AI`](https://www.nuget.org/packages/Microsoft.Extensions.AI)
 
-## Kurulum ve Çalıştırma
+## Getting Started
 
-1. [Google AI Studio](https://aistudio.google.com) üzerinden ücretsiz bir `GEMINI_API_KEY` alın.
-2. API anahtarını ortam değişkeni olarak tanımlayın:
+1. Get a free `GEMINI_API_KEY` from [Google AI Studio](https://aistudio.google.com).
+2. Set the API key as an environment variable:
    ```powershell
    setx GEMINI_API_KEY "your-api-key"
    ```
-   *(Yeni bir terminal penceresi açtıktan sonra devam edin.)*
-3. Projeyi çalıştırın:
+   *(Open a new terminal window after setting the variable.)*
+3. Run the application:
    ```powershell
    dotnet run
    ```
-4. Örnek test mesajları:
+4. Example test prompts *(note: the system prompt and tool responses are currently configured in Turkish)*:
    - `Merhaba, ORD-101 numaralı siparişim nerede kaldı?`
    - `Merhaba, ORD-102 numaralı siparişimi iade etmek istiyorum.`
    - `ORD-103 numaralı akıllı saatimi iade edebilir miyim?`
