@@ -40,10 +40,44 @@ public class SupportTools
     public string CheckReturnEligibility(
         [Description("Sipariş numarası, örneğin ORD-102")] string orderId)
     {
-        Console.WriteLine($"[ARAÇ ÇALIŞTI]")
-            CheckReturnEligibility({ orderId});
+        Console.WriteLine($"[ARAÇ ÇALIŞTI] CheckReturnEligibility({orderId})");
 
         if (!Orders.TryGetValue(orderId.Trim(), out var order))
             return $"'{orderId}' numaralı sipariş bulunamadı.";
+
+        if (!order.IsDelivered)
+        {
+            return $"{order.OrderId} henüz teslim edilmediği için iade yerine kargo iptali/bekleme yapılmalıdır.";
+        }
+
+        var daysPassed = (DateTime.Today - order.OrderDate).TotalDays;
+        return daysPassed <= 14
+            ? $"{order.OrderId} teslim edileli {daysPassed:0} gün olmuş. 14 günlük iade hakkına UYGUN."
+            : $"{order.OrderId} teslim edileli {daysPassed:0} gün olmuş. 14 günlük iade süresi DOLMUŞ.";
     }
+
+        [Description("Müşteriye gönderilecek cevap taslağını onay alarak kaydeder.")]
+        public string SaveDraftReply(
+        [Description("Müşteri adı veya e-postası")] string recipient,
+        [Description("Kategori: Kargo, Iade, Odeme veya Diger")] string category,
+        [Description("Müşteriye yazılacak kibar ve net cevap metni")] string replyText)
+        {
+            Console.WriteLine("\n--- ONAY BEKLEYEN CEVAP TASLAĞI ---");
+            Console.WriteLine($"Kime     : {recipient}");
+            Console.WriteLine($"Kategori : {category}");
+            Console.WriteLine($"Mesaj   :\n{replyText}");
+            Console.WriteLine("-----------------------------------");
+            Console.Write("Bu taslak kaydedilsin mi? (e/h): ");
+
+            var answer = Console.ReadLine()?.Trim().ToLowerInvariant();
+            if (answer != "e")
+                return "Kullanıcı taslağı onaylamadı, kayıt yapılmadı.";
+
+            Directory.CreateDirectory("drafts");
+            var fileName = Path.Combine("drafts", $"{DateTime.Now:yyyyMMdd_HHmmss}_{category}.txt");
+            File.WriteAllText(fileName, $"Kime: {recipient}\nKategori: {category}\n\n{replyText}");
+
+            return $"Taslak onaylandı ve '{fileName}' dosyasına kaydedildi.";
+
+        }
 }
