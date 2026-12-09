@@ -9,8 +9,14 @@ if (string.IsNullOrWhiteSpace(apiKey))
     return;
 }
 
-// 1. Birincil ve yedek modelleri tanımlıyoruz
-string[] modelNames = ["gemini-3.8-flash", "gemini-3.5-flash-lite"];
+var builder = WebApplication.CreateBuilder(args);
+var app = builder.Build();
+
+// wwwroot klasöründeki index.html dosyasını otomatik açar
+app.UseDefaultFiles();
+app.UseStaticFiles();
+
+string[] modelNames = ["gemini-3.5-flash-lite", "gemini-3.8-flash"];
 var genAiClient = new Client(apiKey: apiKey);
 
 var clients = modelNames
@@ -30,7 +36,7 @@ ChatOptions options = new()
     [
         AIFunctionFactory.Create(tools.GetOrderById),
         AIFunctionFactory.Create(tools.CheckReturnEligibility),
-        AIFunctionFactory.Create(tools.SaveDraftReply)
+        AIFunctionFactory.Create(tools.PrepareDraftReply)
     ]
 };
 
@@ -39,51 +45,63 @@ const string systemPrompt = """
     Gelen müşteri mesajını analiz et:
     1. Sipariş numarası varsa önce veritabanından siparişi sorgula.
     2. Müşteri iade istiyorsa mutlaka iade uygunluğunu kontrol et.
-    3. Müşteri hangi dilde yazdıysa o dilde (Türkçe veya İngilizce) kibar bir cevap taslağı hazırla ve SaveDraftReply aracını çağır.
+    3. Müşteri hangi dilde yazdıysa o dilde (Türkçe veya İngilizce) kibar bir cevap taslağı hazırla ve PrepareDraftReply aracını çağır.
     4. Sistemde olmayan hiçbir bilgiyi uydurma.
     """;
 
 List<ChatMessage> messages = [new(ChatRole.System, systemPrompt)];
 
-Console.WriteLine("=== SmartSupportAgent Başladı ===");
-Console.WriteLine("Komutlar: 'yeni' (yeni konuşma), 'cikis' veya boş Enter (kapat)\n");
-
-// 2. Sürekli sohbet döngüsü
-while (true)
+// 1. Sohbet endpoint'i
+app.MapPost("/api/chat", async (ChatRequest request) =>
 {
-    Console.Write("Müşteri > ");
-    var input = Console.ReadLine();
+    if (string.IsNullOrWhiteSpace(request.Message))
+        return Results.BadRequest(new { error = "Mesaj boş olamaz." });
 
-    if (string.IsNullOrWhiteSpace(input) || input.Equals("cikis", StringComparison.OrdinalIgnoreCase))
-        break;
-
-    if (input.Equals("yeni", StringComparison.OrdinalIgnoreCase))
-    {
-        messages = [new(ChatRole.System, systemPrompt)];
-        Console.WriteLine("[Yeni konuşma başlatıldı]\n");
-        continue;
-    }
-
-    messages.Add(new(ChatRole.User, input));
+    tools.ToolLogs.Clear();
+    messages.Add(new(ChatRole.User, request.Message));
 
     var response = await SendWithRetryAndFallbackAsync(clients, messages, options);
     if (response is null)
     {
-        // Başarısız mesajı geçmişten çıkar ki konuşma bozulmasın
         messages.RemoveAt(messages.Count - 1);
-        Console.WriteLine("Üzgünüm, şu an tüm modeller meşgul. Biraz sonra tekrar deneyin.\n");
-        continue;
+        return Results.StatusCode(503);
     }
 
-    // Asistanın cevabını konuşma geçmişine ekle (hafıza)
     messages.AddMessages(response);
 
-    Console.WriteLine("\n=== ASİSTAN ÖZETİ ===");
-    Console.WriteLine(response.Text);
-    Console.WriteLine();
-}
+    return Results.Ok(new
+    {
+        reply = response.Text,
+        draft = tools.LatestDraft,
+        toolsUsed = tools.ToolLogs.ToArray()
+    });
+});
 
-// 3. Tekrar deneme ve yedek modele geçiş metodu
+// 2. Taslak onaylama ve reddetme endpoint'leri
+app.MapPost("/api/drafts/approve", () =>
+{
+    var file = tools.ApproveAndSaveDraft();
+    return file is null
+        ? Results.BadRequest(new { message = "Onay bekleyen taslak yok." })
+        : Results.Ok(new { message = $"Taslak onaylandı ve '{file}' dosyasına kaydedildi." });
+});
+
+app.MapPost("/api/drafts/reject", () =>
+{
+    tools.DiscardDraft();
+    return Results.Ok(new { message = "Taslak iptal edildi." });
+});
+
+// 3. Yeni konuşma başlatma endpoint'i
+app.MapPost("/api/reset", () =>
+{
+    messages = [new(ChatRole.System, systemPrompt)];
+    tools.DiscardDraft();
+    return Results.Ok();
+});
+
+app.Run();
+
 static async Task<ChatResponse?> SendWithRetryAndFallbackAsync(
     (string ModelName, IChatClient Client)[] clients,
     List<ChatMessage> messages,
@@ -99,19 +117,13 @@ static async Task<ChatResponse?> SendWithRetryAndFallbackAsync(
             }
             catch (Exception ex) when (ex is ServerError or HttpRequestException)
             {
-                Console.WriteLine($"[UYARI] {modelName} yanıt veremedi (Deneme {attempt}/2): {ex.Message}");
-
                 if (attempt < 2)
-                {
                     await Task.Delay(TimeSpan.FromSeconds(2));
-                }
-                else
-                {
-                    Console.WriteLine($"[YEDEK MODEL] {modelName} yerine sıradaki modele geçiliyor...");
-                }
             }
         }
     }
 
     return null;
 }
+
+record ChatRequest(string Message);
