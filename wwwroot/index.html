@@ -122,6 +122,22 @@
             border-radius: 8px;
             white-space: pre-wrap;
         }
+
+        .box-cancel {
+            background: #fff7ed;
+            border: 1px solid #fb923c;
+            padding: 12px;
+            border-radius: 8px;
+            white-space: pre-wrap;
+        }
+
+        .box-escalation {
+            background: #fef2f2;
+            border: 1px solid #f87171;
+            padding: 12px;
+            border-radius: 8px;
+            white-space: pre-wrap;
+        }
     </style>
 </head>
 <body>
@@ -144,6 +160,12 @@
 
             <h2 style="margin-top: 20px;">Onay Bekleyen Cevap Taslağı</h2>
             <div id="draftArea">Henüz taslak yok.</div>
+
+            <h2 style="margin-top: 20px;">Onay Bekleyen Sipariş İptali</h2>
+            <div id="cancelArea">İptal talebi yok.</div>
+
+            <h2 style="margin-top: 20px;">İnsan Temsilciye Aktarılan</h2>
+            <div id="escalationArea">Aktarım yok.</div>
         </div>
     </div>
 
@@ -153,6 +175,8 @@
     const sendBtn = document.getElementById("sendBtn");
     const toolsBox = document.getElementById("toolsBox");
     const draftArea = document.getElementById("draftArea");
+    const cancelArea = document.getElementById("cancelArea");
+    const escalationArea = document.getElementById("escalationArea");
 
     msgInput.addEventListener("keydown", (e) => { if (e.key === "Enter") sendMessage(); });
 
@@ -203,6 +227,24 @@ ${data.draft.replyText}</div>
               <button class="btn-reject" onclick="rejectDraft()">Reddet</button>
             </div>`;
         }
+
+        if (data.cancel) {
+          cancelArea.innerHTML = `
+            <div class="box-cancel"><b>Sipariş:</b> ${data.cancel.orderId}
+<b>Müşteri:</b> ${data.cancel.customerName} (${data.cancel.product})
+<b>Sebep:</b> ${data.cancel.reason}</div>
+            <div class="row" style="margin-top: 10px;">
+              <button class="btn-approve" onclick="approveCancel()">İptali Onayla</button>
+              <button class="btn-reject" onclick="rejectCancel()">Vazgeç</button>
+            </div>`;
+        }
+
+        if (data.escalation) {
+          escalationArea.innerHTML = `
+            <div class="box-escalation"><b>Sipariş:</b> ${data.escalation.orderId}
+<b>Aciliyet:</b> ${data.escalation.urgency}
+<b>Sebep:</b> ${data.escalation.reason}</div>`;
+        }
       } finally {
         sendBtn.disabled = false;
         sendBtn.textContent = "Gönder";
@@ -221,11 +263,25 @@ ${data.draft.replyText}</div>
       draftArea.textContent = data.message;
     }
 
+    async function approveCancel() {
+      const res = await fetch("/api/cancellations/approve", { method: "POST" });
+      const data = await res.json();
+      cancelArea.textContent = data.message;
+    }
+
+    async function rejectCancel() {
+      const res = await fetch("/api/cancellations/reject", { method: "POST" });
+      const data = await res.json();
+      cancelArea.textContent = data.message;
+    }
+
     async function resetChat() {
       await fetch("/api/reset", { method: "POST" });
       chatBox.innerHTML = "";
       toolsBox.textContent = "Henüz araç çalışmadı.";
       draftArea.textContent = "Henüz taslak yok.";
+      cancelArea.textContent = "İptal talebi yok.";
+      escalationArea.textContent = "Aktarım yok.";
     }
     </script>
 </body>

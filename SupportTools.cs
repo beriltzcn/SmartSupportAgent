@@ -15,6 +15,17 @@ public sealed record PendingDraft(
     string Category,
     string ReplyText);
 
+public sealed record PendingCancel(
+    string OrderId,
+    string CustomerName,
+    string Product,
+    string Reason);
+
+public sealed record EscalationTicket(
+    string OrderId,
+    string Reason,
+    string Urgency);
+
 public class SupportTools
 {
     private static readonly Dictionary<string, OrderInfo> Orders = new(StringComparer.OrdinalIgnoreCase)
@@ -27,6 +38,8 @@ public class SupportTools
     // Web arayüzünde göstermek için çalışan araçların kaydı ve bekleyen taslak
     public List<string> ToolLogs { get; } = [];
     public PendingDraft? LatestDraft { get; private set; }
+    public PendingCancel? LatestCancel { get; private set; }
+    public EscalationTicket? LatestEscalation { get; private set; }
 
     [Description("Sipariş numarasına göre sipariş ve kargo durumunu veritabanından getirir.")]
     public string GetOrderById(
@@ -69,6 +82,43 @@ public class SupportTools
         return "Cevap taslağı oluşturuldu ve ekranda kullanıcı onayına sunuldu.";
     }
 
+    [Description("Henüz teslim edilmemiş bir sipariş için iptal talebi hazırlar ve kullanıcı onayına sunar.")]
+    public string PrepareOrderCancel(
+    [Description("Sipariş numarası, örneğin ORD-101")] string orderId,
+    [Description("Müşterinin iptal nedeni")] string reason)
+    {
+        ToolLogs.Add($"PrepareOrderCancel({orderId})");
+
+        if (!Orders.TryGetValue(orderId.Trim(), out var order))
+            return $"'{orderId}' numaralı sipariş bulunamadı.";
+
+        if (order.Status.Contains("İptal", StringComparison.OrdinalIgnoreCase))
+            return $"{order.OrderId} numaralı sipariş zaten iptal edilmiş.";
+
+        if (order.IsDelivered)
+            return $"{order.OrderId} teslim edildiği için iptal edilemez; bunun yerine iade süreci kontrol edilmelidir.";
+
+        LatestCancel = new PendingCancel(order.OrderId, order.CustomerName, order.Product, reason);
+        return $"{order.OrderId} için iptal talebi oluşturuldu ve ekranda kullanıcı onayına sunuldu.";
+    }
+
+    [Description("Yapay zekanın yetkisi dışındaki konularda (adres değişikliği, kırık ürün, fatura vb.) talebi insan temsilciye aktarır.")]
+    public string EscalateToHuman(
+        [Description("Varsa sipariş numarası, yoksa 'Belirtilmedi'")] string orderId,
+        [Description("İnsan temsilciye aktarılma sebebi")] string reason,
+        [Description("Aciliyet seviyesi: Dusuk, Orta veya Yuksek")] string urgency)
+    {
+        ToolLogs.Add($"EscalateToHuman({orderId}, {urgency})");
+
+        Directory.CreateDirectory("escalations");
+        var safeOrder = string.IsNullOrWhiteSpace(orderId) ? "Genel" : orderId.Trim();
+        var fileName = Path.Combine("escalations", $"{DateTime.Now:yyyyMMdd_HHmmss}_{safeOrder}.txt");
+        File.WriteAllText(fileName, $"Sipariş: {safeOrder}\nAciliyet: {urgency}\nSebep: {reason}");
+
+        LatestEscalation = new EscalationTicket(safeOrder, reason, urgency);
+        return $"Talep '{urgency}' önceliğiyle insan temsilciye aktarıldı ('{fileName}').";
+    }
+
     // Bu metodu yapay zeka değil, ekrandaki "Onayla" butonu çağırır
     public string? ApproveAndSaveDraft()
     {
@@ -84,4 +134,26 @@ public class SupportTools
     }
 
     public void DiscardDraft() => LatestDraft = null;
+
+    public string? ApproveCancel()
+    {
+        if (LatestCancel is null || !Orders.TryGetValue(LatestCancel.OrderId, out var order))
+            return null;
+
+        Orders[order.OrderId] = order with { Status = "İptal Edildi" };
+        var id = order.OrderId;
+        LatestCancel = null;
+        return $"{id} numaralı sipariş onaylandı ve 'İptal Edildi' olarak güncellendi.";
+    }
+
+    public void DiscardCancel() => LatestCancel = null;
+
+    public void ClearTurnEscalation() => LatestEscalation = null;
+
+    public void ClearAll()
+    {
+        LatestDraft = null;
+        LatestCancel = null;
+        LatestEscalation = null;
+    }
 }

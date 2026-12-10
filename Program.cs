@@ -36,7 +36,9 @@ ChatOptions options = new()
     [
         AIFunctionFactory.Create(tools.GetOrderById),
         AIFunctionFactory.Create(tools.CheckReturnEligibility),
-        AIFunctionFactory.Create(tools.PrepareDraftReply)
+        AIFunctionFactory.Create(tools.PrepareDraftReply),
+        AIFunctionFactory.Create(tools.PrepareOrderCancel),
+        AIFunctionFactory.Create(tools.EscalateToHuman)
     ]
 };
 
@@ -45,8 +47,10 @@ const string systemPrompt = """
     Gelen müşteri mesajını analiz et:
     1. Sipariş numarası varsa önce veritabanından siparişi sorgula.
     2. Müşteri iade istiyorsa mutlaka iade uygunluğunu kontrol et.
-    3. Müşteri hangi dilde yazdıysa o dilde (Türkçe veya İngilizce) kibar bir cevap taslağı hazırla ve PrepareDraftReply aracını çağır.
-    4. Sistemde olmayan hiçbir bilgiyi uydurma.
+    3. Müşteri henüz teslim edilmemiş bir siparişi iptal etmek isterse PrepareOrderCancel aracını çağır.
+    4. Adres değişikliği, kırık/hasarlı ürün, fatura veya yetkin dışındaki bir konuda EscalateToHuman aracını çağır.
+    5. Müşteri hangi dilde yazdıysa o dilde (Türkçe veya İngilizce) kibar bir cevap taslağı hazırla ve PrepareDraftReply aracını çağır.
+    6. Sistemde olmayan hiçbir bilgiyi uydurma.
     """;
 
 List<ChatMessage> messages = [new(ChatRole.System, systemPrompt)];
@@ -58,6 +62,7 @@ app.MapPost("/api/chat", async (ChatRequest request) =>
         return Results.BadRequest(new { error = "Mesaj boş olamaz." });
 
     tools.ToolLogs.Clear();
+    tools.ClearTurnEscalation();
     messages.Add(new(ChatRole.User, request.Message));
 
     var response = await SendWithRetryAndFallbackAsync(clients, messages, options);
@@ -73,6 +78,8 @@ app.MapPost("/api/chat", async (ChatRequest request) =>
     {
         reply = response.Text,
         draft = tools.LatestDraft,
+        cancel = tools.LatestCancel,
+        escalation = tools.LatestEscalation,
         toolsUsed = tools.ToolLogs.ToArray()
     });
 });
@@ -92,11 +99,25 @@ app.MapPost("/api/drafts/reject", () =>
     return Results.Ok(new { message = "Taslak iptal edildi." });
 });
 
+app.MapPost("/api/cancellations/approve", () =>
+{
+    var result = tools.ApproveCancel();
+    return result is null
+        ? Results.BadRequest(new { message = "Onay bekleyen iptal talebi yok." })
+        : Results.Ok(new { message = result });
+});
+
+app.MapPost("/api/cancellations/reject", () =>
+{
+    tools.DiscardCancel();
+    return Results.Ok(new { message = "İptal talebi reddedildi." });
+});
+
 // 3. Yeni konuşma başlatma endpoint'i
 app.MapPost("/api/reset", () =>
 {
     messages = [new(ChatRole.System, systemPrompt)];
-    tools.DiscardDraft();
+    tools.ClearAll();
     return Results.Ok();
 });
 
