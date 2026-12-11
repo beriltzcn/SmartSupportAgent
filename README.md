@@ -2,6 +2,10 @@
 
 A .NET 10 customer support AI agent built with ASP.NET Core Minimal API, `Microsoft.Extensions.AI`, and the Google Gemini API (`Google.GenAI`), featuring a browser-based UI, multi-turn conversation memory, model retry/fallback, JSON persistence, and human-in-the-loop approval flows.
 
+## Preview
+
+![SmartSupportAgent Web UI](docs/screenshot.png)
+
 ## Features
 
 - **Web UI & API (`wwwroot/index.html`, `Program.cs`):** Browser-based support dashboard showing chat history, live tool execution badges, and approval cards.
@@ -10,8 +14,8 @@ A .NET 10 customer support AI agent built with ASP.NET Core Minimal API, `Micros
 - **5 AI Tools (`SupportTools.cs`):**
   - `GetOrderById`: Retrieves customer, product, shipping status, and order date.
   - `CheckReturnEligibility`: Validates delivery status and the 14-day return window using deterministic C# rules.
-  - `PrepareDraftReply`: Prepares a reply draft in the customer's language (Turkish or English) for user approval (`Approve` saves to `drafts/`).
-  - `PrepareOrderCancel`: Prepares a cancellation request for undelivered orders for user approval (`Approve` updates `orders.json`).
+  - `PrepareDraftReply`: Prepares a polite English reply draft for user approval (`Approve & Save` writes to `drafts/`).
+  - `PrepareOrderCancel`: Prepares a cancellation request for undelivered orders for user approval (`Approve Cancellation` updates `orders.json`).
   - `EscalateToHuman`: Creates an escalation ticket in `escalations/` for requests outside the agent's authority (e.g., address changes, damaged items, billing issues).
 
 ## Tech Stack
@@ -34,9 +38,8 @@ A .NET 10 customer support AI agent built with ASP.NET Core Minimal API, `Micros
    dotnet run
    ```
 4. Open the `http://localhost:<port>` URL printed in the terminal.
-5. Example test prompts *(the system prompt and tool responses are configured in Turkish, and replies adapt to Turkish or English)*:
-   - `Merhaba, ORD-101 numaralı siparişimi vazgeçtiğim için iptal etmek istiyorum.`
-   - `Merhaba, ORD-102 numaralı siparişimi iade etmek istiyorum.`
-   - `ORD-103 numaralı akıllı saatimi iade edebilir miyim?`
-   - `ORD-102 ürünüm kırık geldi ve teslimat adresimi değiştirmek istiyorum.`
-   - `Hi, I want to return order ORD-102.`
+5. Example test prompts:
+   - `I want to cancel order ORD-101 because I changed my mind.`
+   - `Hi, I would like to return order ORD-102.`
+   - `Can I return my smart watch ORD-103?`
+   - `Order ORD-102 arrived damaged and I need to change my shipping address.`

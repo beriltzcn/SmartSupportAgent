@@ -38,91 +38,92 @@ public class SupportTools
         Orders = LoadOrders();
     }
 
-    // Web arayüzünde göstermek için çalışan araçların kaydı ve bekleyen taslak
+    // Logs of executed tools and pending human-in-the-loop actions for the Web UI
     public List<string> ToolLogs { get; } = [];
     public PendingDraft? LatestDraft { get; private set; }
     public PendingCancel? LatestCancel { get; private set; }
     public EscalationTicket? LatestEscalation { get; private set; }
 
-    [Description("Sipariş numarasına göre sipariş ve kargo durumunu veritabanından getirir.")]
+    [Description("Retrieves order and shipping status from the database by order ID.")]
     public string GetOrderById(
-        [Description("Sipariş numarası, örneğin ORD-101")] string orderId)
+        [Description("The order ID, e.g., ORD-101")] string orderId)
     {
         ToolLogs.Add($"GetOrderById({orderId})");
 
         if (!Orders.TryGetValue(orderId.Trim(), out var order))
-            return $"'{orderId}' numaralı sipariş sistemde bulunamadı.";
+            return $"Order '{orderId}' was not found in the system.";
 
-        return $"Sipariş: {order.OrderId}, Müşteri: {order.CustomerName}, Ürün: {order.Product}, Durum: {order.Status}, Sipariş Tarihi: {order.OrderDate:yyyy-MM-dd}";
+        return $"Order: {order.OrderId}, Customer: {order.CustomerName}, Product: {order.Product}, Status: {order.Status}, Order Date: {order.OrderDate:yyyy-MM-dd}";
     }
 
-    [Description("Bir siparişin 14 günlük iade süresine uygun olup olmadığını kontrol eder.")]
+    [Description("Checks whether a delivered order is eligible under the 14-day return policy.")]
     public string CheckReturnEligibility(
-        [Description("Sipariş numarası, örneğin ORD-102")] string orderId)
+        [Description("The order ID, e.g., ORD-102")] string orderId)
     {
         ToolLogs.Add($"CheckReturnEligibility({orderId})");
 
         if (!Orders.TryGetValue(orderId.Trim(), out var order))
-            return $"'{orderId}' numaralı sipariş bulunamadı.";
+            return $"Order '{orderId}' was not found.";
 
         if (!order.IsDelivered)
-            return $"{order.OrderId} henüz teslim edilmediği için iade yerine kargo iptali/bekleme yapılmalıdır.";
+            return $"{order.OrderId} has not been delivered yet, so cancellation or delivery wait should be used instead of a return.";
 
         var daysPassed = (DateTime.Today - order.OrderDate).TotalDays;
         return daysPassed <= 14
-            ? $"{order.OrderId} teslim edileli {daysPassed:0} gün olmuş. 14 günlük iade hakkına UYGUN."
-            : $"{order.OrderId} teslim edileli {daysPassed:0} gün olmuş. 14 günlük iade süresi DOLMUŞ.";
+            ? $"{order.OrderId} was delivered {daysPassed:0} days ago. ELIGIBLE under the 14-day return policy."
+            : $"{order.OrderId} was delivered {daysPassed:0} days ago. The 14-day return window has EXPIRED.";
     }
 
-    [Description("Müşteriye gönderilecek cevap taslağını kullanıcı onayına sunar.")]
+    [Description("Prepares a customer reply draft and submits it for human approval.")]
     public string PrepareDraftReply(
-        [Description("Müşteri adı veya e-postası")] string recipient,
-        [Description("Kategori: Kargo, Iade, Odeme veya Diger")] string category,
-        [Description("Müşteriye yazılacak kibar ve net cevap metni")] string replyText)
+        [Description("Customer name or email address")] string recipient,
+        [Description("Category: Shipping, Return, Billing, or Other")] string category,
+        [Description("Polite and clear reply message for the customer")] string replyText)
     {
         ToolLogs.Add($"PrepareDraftReply({recipient}, {category})");
         LatestDraft = new PendingDraft(recipient, category, replyText);
-        return "Cevap taslağı oluşturuldu ve ekranda kullanıcı onayına sunuldu.";
+        return "Reply draft created and submitted for user approval in the UI.";
     }
 
-    [Description("Henüz teslim edilmemiş bir sipariş için iptal talebi hazırlar ve kullanıcı onayına sunar.")]
+    [Description("Prepares a cancellation request for an undelivered order and submits it for human approval.")]
     public string PrepareOrderCancel(
-    [Description("Sipariş numarası, örneğin ORD-101")] string orderId,
-    [Description("Müşterinin iptal nedeni")] string reason)
+        [Description("The order ID, e.g., ORD-101")] string orderId,
+        [Description("The customer's reason for cancellation")] string reason)
     {
         ToolLogs.Add($"PrepareOrderCancel({orderId})");
 
         if (!Orders.TryGetValue(orderId.Trim(), out var order))
-            return $"'{orderId}' numaralı sipariş bulunamadı.";
+            return $"Order '{orderId}' was not found.";
 
-        if (order.Status.Contains("İptal", StringComparison.OrdinalIgnoreCase))
-            return $"{order.OrderId} numaralı sipariş zaten iptal edilmiş.";
+        if (order.Status.Contains("Cancelled", StringComparison.OrdinalIgnoreCase))
+            return $"Order {order.OrderId} has already been cancelled.";
 
         if (order.IsDelivered)
-            return $"{order.OrderId} teslim edildiği için iptal edilemez; bunun yerine iade süreci kontrol edilmelidir.";
+            return $"Order {order.OrderId} has already been delivered and cannot be cancelled; check return eligibility instead.";
 
         LatestCancel = new PendingCancel(order.OrderId, order.CustomerName, order.Product, reason);
-        return $"{order.OrderId} için iptal talebi oluşturuldu ve ekranda kullanıcı onayına sunuldu.";
+        return $"Cancellation request for {order.OrderId} created and submitted for user approval in the UI.";
     }
 
-    [Description("Yapay zekanın yetkisi dışındaki konularda (adres değişikliği, kırık ürün, fatura vb.) talebi insan temsilciye aktarır.")]
+    [Description("Escalates requests outside the AI agent's authority (address changes, damaged items, billing issues, etc.) to a human agent.")]
     public string EscalateToHuman(
-        [Description("Varsa sipariş numarası, yoksa 'Belirtilmedi'")] string orderId,
-        [Description("İnsan temsilciye aktarılma sebebi")] string reason,
-        [Description("Aciliyet seviyesi: Dusuk, Orta veya Yuksek")] string urgency)
+        [Description("Order ID if available, otherwise 'Not specified'")] string orderId,
+        [Description("Reason for escalating to a human agent")] string reason,
+        [Description("Urgency level: Low, Medium, or High")] string urgency)
     {
         ToolLogs.Add($"EscalateToHuman({orderId}, {urgency})");
 
         Directory.CreateDirectory("escalations");
-        var safeOrder = string.IsNullOrWhiteSpace(orderId) ? "Genel" : orderId.Trim();
+        var safeOrder = string.IsNullOrWhiteSpace(orderId) ? "General" : orderId.Trim();
         var fileName = Path.Combine("escalations", $"{DateTime.Now:yyyyMMdd_HHmmss}_{safeOrder}.txt");
-        File.WriteAllText(fileName, $"Sipariş: {safeOrder}\nAciliyet: {urgency}\nSebep: {reason}");
+        File.WriteAllText(fileName, $"Order: {safeOrder}\nUrgency: {urgency}\nReason: {reason}");
 
         LatestEscalation = new EscalationTicket(safeOrder, reason, urgency);
-        return $"Talep '{urgency}' önceliğiyle insan temsilciye aktarıldı ('{fileName}').";
+        return $"Ticket escalated to a human agent with '{urgency}' urgency ('{fileName}').";
     }
 
-    // Bu metodu yapay zeka değil, ekrandaki "Onayla" butonu çağırır
+    // --- Called by UI buttons only (not exposed as AI tools) ---
+
     public string? ApproveAndSaveDraft()
     {
         if (LatestDraft is null)
@@ -130,7 +131,7 @@ public class SupportTools
 
         Directory.CreateDirectory("drafts");
         var fileName = Path.Combine("drafts", $"{DateTime.Now:yyyyMMdd_HHmmss}_{LatestDraft.Category}.txt");
-        File.WriteAllText(fileName, $"Kime: {LatestDraft.Recipient}\nKategori: {LatestDraft.Category}\n\n{LatestDraft.ReplyText}");
+        File.WriteAllText(fileName, $"To: {LatestDraft.Recipient}\nCategory: {LatestDraft.Category}\n\n{LatestDraft.ReplyText}");
 
         LatestDraft = null;
         return fileName;
@@ -143,11 +144,12 @@ public class SupportTools
         if (LatestCancel is null || !Orders.TryGetValue(LatestCancel.OrderId, out var order))
             return null;
 
-        Orders[order.OrderId] = order with { Status = "İptal Edildi" };
+        Orders[order.OrderId] = order with { Status = "Cancelled" };
         SaveOrders(Orders);
+
         var id = order.OrderId;
         LatestCancel = null;
-        return $"{id} numaralı sipariş onaylandı ve 'İptal Edildi' olarak güncellendi.";
+        return $"Order {id} cancellation approved and status updated to 'Cancelled'.";
     }
 
     public void DiscardCancel() => LatestCancel = null;
@@ -167,9 +169,9 @@ public class SupportTools
         {
             var defaults = new Dictionary<string, OrderInfo>(StringComparer.OrdinalIgnoreCase)
             {
-                ["ORD-101"] = new("ORD-101", "Ayşe Yılmaz", "Kablosuz Kulaklık", "Kargoda (Tahmini teslim: Yarın)", DateTime.Today.AddDays(-2), false),
-                ["ORD-102"] = new("ORD-102", "Mehmet Demir", "Mekanik Klavye", "Teslim Edildi", DateTime.Today.AddDays(-5), true),
-                ["ORD-103"] = new("ORD-103", "Zeynep Kaya", "Akıllı Saat", "Teslim Edildi", DateTime.Today.AddDays(-25), true)
+                ["ORD-101"] = new("ORD-101", "Alice Johnson", "Wireless Headphones", "In Transit (Estimated delivery: Tomorrow)", DateTime.Today.AddDays(-2), false),
+                ["ORD-102"] = new("ORD-102", "Bob Smith", "Mechanical Keyboard", "Delivered", DateTime.Today.AddDays(-5), true),
+                ["ORD-103"] = new("ORD-103", "Claire Davis", "Smart Watch", "Delivered", DateTime.Today.AddDays(-25), true)
             };
 
             SaveOrders(defaults);

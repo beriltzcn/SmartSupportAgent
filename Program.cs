@@ -5,14 +5,14 @@ using SmartSupportAgent;
 var apiKey = Environment.GetEnvironmentVariable("GEMINI_API_KEY");
 if (string.IsNullOrWhiteSpace(apiKey))
 {
-    Console.WriteLine("HATA: GEMINI_API_KEY ortam değişkeni tanımlı değil.");
+    Console.WriteLine("ERROR: GEMINI_API_KEY environment variable is not set.");
     return;
 }
 
 var builder = WebApplication.CreateBuilder(args);
 var app = builder.Build();
 
-// wwwroot klasöründeki index.html dosyasını otomatik açar
+// Serves wwwroot/index.html automatically at root URL
 app.UseDefaultFiles();
 app.UseStaticFiles();
 
@@ -43,23 +43,23 @@ ChatOptions options = new()
 };
 
 const string systemPrompt = """
-    Sen bir e-ticaret müşteri destek asistanısın.
-    Gelen müşteri mesajını analiz et:
-    1. Sipariş numarası varsa önce veritabanından siparişi sorgula.
-    2. Müşteri iade istiyorsa mutlaka iade uygunluğunu kontrol et.
-    3. Müşteri henüz teslim edilmemiş bir siparişi iptal etmek isterse PrepareOrderCancel aracını çağır.
-    4. Adres değişikliği, kırık/hasarlı ürün, fatura veya yetkin dışındaki bir konuda EscalateToHuman aracını çağır.
-    5. Müşteri hangi dilde yazdıysa o dilde (Türkçe veya İngilizce) kibar bir cevap taslağı hazırla ve PrepareDraftReply aracını çağır.
-    6. Sistemde olmayan hiçbir bilgiyi uydurma.
+    You are an e-commerce customer support assistant.
+    Analyze each incoming customer message:
+    1. If an order ID is mentioned, always look up the order in the database first.
+    2. If the customer requests a return, always check return eligibility.
+    3. If the customer wants to cancel an undelivered order, call PrepareOrderCancel.
+    4. For address changes, damaged/broken items, billing issues, or anything outside your authority, call EscalateToHuman.
+    5. Prepare a polite, clear English reply draft based only on verified data and call PrepareDraftReply.
+    6. Never fabricate any information that does not exist in the system.
     """;
 
 List<ChatMessage> messages = [new(ChatRole.System, systemPrompt)];
 
-// 1. Sohbet endpoint'i
+// 1. Chat endpoint
 app.MapPost("/api/chat", async (ChatRequest request) =>
 {
     if (string.IsNullOrWhiteSpace(request.Message))
-        return Results.BadRequest(new { error = "Mesaj boş olamaz." });
+        return Results.BadRequest(new { error = "Message cannot be empty." });
 
     tools.ToolLogs.Clear();
     tools.ClearTurnEscalation();
@@ -84,36 +84,37 @@ app.MapPost("/api/chat", async (ChatRequest request) =>
     });
 });
 
-// 2. Taslak onaylama ve reddetme endpoint'leri
+// 2. Draft approval and rejection endpoints
 app.MapPost("/api/drafts/approve", () =>
 {
     var file = tools.ApproveAndSaveDraft();
     return file is null
-        ? Results.BadRequest(new { message = "Onay bekleyen taslak yok." })
-        : Results.Ok(new { message = $"Taslak onaylandı ve '{file}' dosyasına kaydedildi." });
+        ? Results.BadRequest(new { message = "No pending reply draft." })
+        : Results.Ok(new { message = $"Draft approved and saved to '{file}'." });
 });
 
 app.MapPost("/api/drafts/reject", () =>
 {
     tools.DiscardDraft();
-    return Results.Ok(new { message = "Taslak iptal edildi." });
+    return Results.Ok(new { message = "Draft rejected." });
 });
 
+// 3. Cancellation approval and dismissal endpoints
 app.MapPost("/api/cancellations/approve", () =>
 {
     var result = tools.ApproveCancel();
     return result is null
-        ? Results.BadRequest(new { message = "Onay bekleyen iptal talebi yok." })
+        ? Results.BadRequest(new { message = "No pending cancellation request." })
         : Results.Ok(new { message = result });
 });
 
 app.MapPost("/api/cancellations/reject", () =>
 {
     tools.DiscardCancel();
-    return Results.Ok(new { message = "İptal talebi reddedildi." });
+    return Results.Ok(new { message = "Cancellation request dismissed." });
 });
 
-// 3. Yeni konuşma başlatma endpoint'i
+// 4. Reset conversation endpoint
 app.MapPost("/api/reset", () =>
 {
     messages = [new(ChatRole.System, systemPrompt)];

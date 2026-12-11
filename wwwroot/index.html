@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="tr">
+<html lang="en">
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -33,7 +33,7 @@
         }
 
         #chatBox {
-            height: 380px;
+            height: 420px;
             overflow-y: auto;
             border: 1px solid #e5e7eb;
             border-radius: 8px;
@@ -142,30 +142,30 @@
 </head>
 <body>
     <div class="container">
-        <!-- Sol Panel: Sohbet -->
+        <!-- Left Panel: Chat -->
         <div class="card">
-            <h2>Müşteri Destek Sohbeti</h2>
+            <h2>Customer Support Chat</h2>
             <div id="chatBox"></div>
             <div class="row">
-                <input id="msgInput" type="text" placeholder="Örn: ORD-102 numaralı siparişimi iade etmek istiyorum." />
-                <button id="sendBtn" class="btn-primary" onclick="sendMessage()">Gönder</button>
-                <button class="btn-secondary" onclick="resetChat()">Yeni</button>
+                <input id="msgInput" type="text" placeholder="e.g., Hi, I would like to return order ORD-102." />
+                <button id="sendBtn" class="btn-primary" onclick="sendMessage()">Send</button>
+                <button class="btn-secondary" onclick="resetChat()">New</button>
             </div>
         </div>
 
-        <!-- Sağ Panel: Çalışan Araçlar ve Onay Kartı -->
+        <!-- Right Panel: Tools and Approval Cards -->
         <div class="card">
-            <h2>Çalışan C# Araçları</h2>
-            <div id="toolsBox">Henüz araç çalışmadı.</div>
+            <h2>Executed C# Tools</h2>
+            <div id="toolsBox">No tools executed yet.</div>
 
-            <h2 style="margin-top: 20px;">Onay Bekleyen Cevap Taslağı</h2>
-            <div id="draftArea">Henüz taslak yok.</div>
+            <h2 style="margin-top: 20px;">Pending Reply Draft</h2>
+            <div id="draftArea">No pending draft.</div>
 
-            <h2 style="margin-top: 20px;">Onay Bekleyen Sipariş İptali</h2>
-            <div id="cancelArea">İptal talebi yok.</div>
+            <h2 style="margin-top: 20px;">Pending Order Cancellation</h2>
+            <div id="cancelArea">No cancellation requests.</div>
 
-            <h2 style="margin-top: 20px;">İnsan Temsilciye Aktarılan</h2>
-            <div id="escalationArea">Aktarım yok.</div>
+            <h2 style="margin-top: 20px;">Escalated to Human Agent</h2>
+            <div id="escalationArea">No escalations.</div>
         </div>
     </div>
 
@@ -192,10 +192,10 @@
       const text = msgInput.value.trim();
       if (!text) return;
 
-      addMsg("Müşteri: " + text, "user");
+      addMsg("Customer: " + text, "user");
       msgInput.value = "";
       sendBtn.disabled = true;
-      sendBtn.textContent = "Düşünüyor...";
+      sendBtn.textContent = "Thinking...";
 
       try {
         const res = await fetch("/api/chat", {
@@ -205,49 +205,49 @@
         });
 
         if (!res.ok) {
-          addMsg("Asistan şu an meşgul, lütfen tekrar deneyin.", "bot");
+          addMsg("Assistant is currently busy, please try again.", "bot");
           return;
         }
 
         const data = await res.json();
-        addMsg("Asistan: " + data.reply, "bot");
+        addMsg("Assistant: " + data.reply, "bot");
 
         toolsBox.innerHTML = data.toolsUsed.length
           ? data.toolsUsed.map(t => `<span class="badge">${t}</span>`).join("")
-          : "Araç çağrılmadı.";
+          : "No tools executed.";
 
         if (data.draft) {
           draftArea.innerHTML = `
-            <div id="draftBox"><b>Kime:</b> ${data.draft.recipient}
-<b>Kategori:</b> ${data.draft.category}
+            <div id="draftBox"><b>To:</b> ${data.draft.recipient}
+<b>Category:</b> ${data.draft.category}
 
 ${data.draft.replyText}</div>
             <div class="row" style="margin-top: 10px;">
-              <button class="btn-approve" onclick="approveDraft()">Onayla ve Kaydet</button>
-              <button class="btn-reject" onclick="rejectDraft()">Reddet</button>
+              <button class="btn-approve" onclick="approveDraft()">Approve &amp; Save</button>
+              <button class="btn-reject" onclick="rejectDraft()">Reject</button>
             </div>`;
         }
 
         if (data.cancel) {
           cancelArea.innerHTML = `
-            <div class="box-cancel"><b>Sipariş:</b> ${data.cancel.orderId}
-<b>Müşteri:</b> ${data.cancel.customerName} (${data.cancel.product})
-<b>Sebep:</b> ${data.cancel.reason}</div>
+            <div class="box-cancel"><b>Order:</b> ${data.cancel.orderId}
+<b>Customer:</b> ${data.cancel.customerName} (${data.cancel.product})
+<b>Reason:</b> ${data.cancel.reason}</div>
             <div class="row" style="margin-top: 10px;">
-              <button class="btn-approve" onclick="approveCancel()">İptali Onayla</button>
-              <button class="btn-reject" onclick="rejectCancel()">Vazgeç</button>
+              <button class="btn-approve" onclick="approveCancel()">Approve Cancellation</button>
+              <button class="btn-reject" onclick="rejectCancel()">Dismiss</button>
             </div>`;
         }
 
         if (data.escalation) {
           escalationArea.innerHTML = `
-            <div class="box-escalation"><b>Sipariş:</b> ${data.escalation.orderId}
-<b>Aciliyet:</b> ${data.escalation.urgency}
-<b>Sebep:</b> ${data.escalation.reason}</div>`;
+            <div class="box-escalation"><b>Order:</b> ${data.escalation.orderId}
+<b>Urgency:</b> ${data.escalation.urgency}
+<b>Reason:</b> ${data.escalation.reason}</div>`;
         }
       } finally {
         sendBtn.disabled = false;
-        sendBtn.textContent = "Gönder";
+        sendBtn.textContent = "Send";
       }
     }
 
@@ -278,10 +278,10 @@ ${data.draft.replyText}</div>
     async function resetChat() {
       await fetch("/api/reset", { method: "POST" });
       chatBox.innerHTML = "";
-      toolsBox.textContent = "Henüz araç çalışmadı.";
-      draftArea.textContent = "Henüz taslak yok.";
-      cancelArea.textContent = "İptal talebi yok.";
-      escalationArea.textContent = "Aktarım yok.";
+      toolsBox.textContent = "No tools executed yet.";
+      draftArea.textContent = "No pending draft.";
+      cancelArea.textContent = "No cancellation requests.";
+      escalationArea.textContent = "No escalations.";
     }
     </script>
 </body>
