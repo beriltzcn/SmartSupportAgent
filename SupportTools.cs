@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Text.Json;
 
 namespace SmartSupportAgent;
 
@@ -28,12 +29,14 @@ public sealed record EscalationTicket(
 
 public class SupportTools
 {
-    private static readonly Dictionary<string, OrderInfo> Orders = new(StringComparer.OrdinalIgnoreCase)
+    private const string OrdersFile = "orders.json";
+    private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
+    private readonly Dictionary<string, OrderInfo> Orders;
+
+    public SupportTools()
     {
-        ["ORD-101"] = new("ORD-101", "Ayşe Yılmaz", "Kablosuz Kulaklık", "Kargoda (Tahmini teslim: Yarın)", DateTime.Today.AddDays(-2), false),
-        ["ORD-102"] = new("ORD-102", "Mehmet Demir", "Mekanik Klavye", "Teslim Edildi", DateTime.Today.AddDays(-5), true),
-        ["ORD-103"] = new("ORD-103", "Zeynep Kaya", "Akıllı Saat", "Teslim Edildi", DateTime.Today.AddDays(-25), true)
-    };
+        Orders = LoadOrders();
+    }
 
     // Web arayüzünde göstermek için çalışan araçların kaydı ve bekleyen taslak
     public List<string> ToolLogs { get; } = [];
@@ -50,7 +53,7 @@ public class SupportTools
         if (!Orders.TryGetValue(orderId.Trim(), out var order))
             return $"'{orderId}' numaralı sipariş sistemde bulunamadı.";
 
-        return $"Sipariş: {order.OrderId}, Müşteri: {order.CustomerName}, Ürün: {order.Product}, Durum: {order.Status}, Tarih: {order.OrderDate:yyyy-MM-dd}";
+        return $"Sipariş: {order.OrderId}, Müşteri: {order.CustomerName}, Ürün: {order.Product}, Durum: {order.Status}, Sipariş Tarihi: {order.OrderDate:yyyy-MM-dd}";
     }
 
     [Description("Bir siparişin 14 günlük iade süresine uygun olup olmadığını kontrol eder.")]
@@ -141,6 +144,7 @@ public class SupportTools
             return null;
 
         Orders[order.OrderId] = order with { Status = "İptal Edildi" };
+        SaveOrders(Orders);
         var id = order.OrderId;
         LatestCancel = null;
         return $"{id} numaralı sipariş onaylandı ve 'İptal Edildi' olarak güncellendi.";
@@ -155,5 +159,31 @@ public class SupportTools
         LatestDraft = null;
         LatestCancel = null;
         LatestEscalation = null;
+    }
+
+    private static Dictionary<string, OrderInfo> LoadOrders()
+    {
+        if (!File.Exists(OrdersFile))
+        {
+            var defaults = new Dictionary<string, OrderInfo>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["ORD-101"] = new("ORD-101", "Ayşe Yılmaz", "Kablosuz Kulaklık", "Kargoda (Tahmini teslim: Yarın)", DateTime.Today.AddDays(-2), false),
+                ["ORD-102"] = new("ORD-102", "Mehmet Demir", "Mekanik Klavye", "Teslim Edildi", DateTime.Today.AddDays(-5), true),
+                ["ORD-103"] = new("ORD-103", "Zeynep Kaya", "Akıllı Saat", "Teslim Edildi", DateTime.Today.AddDays(-25), true)
+            };
+
+            SaveOrders(defaults);
+            return defaults;
+        }
+
+        var json = File.ReadAllText(OrdersFile);
+        var list = JsonSerializer.Deserialize<List<OrderInfo>>(json) ?? [];
+        return list.ToDictionary(o => o.OrderId, StringComparer.OrdinalIgnoreCase);
+    }
+
+    private static void SaveOrders(Dictionary<string, OrderInfo> orders)
+    {
+        var json = JsonSerializer.Serialize(orders.Values, JsonOptions);
+        File.WriteAllText(OrdersFile, json);
     }
 }

@@ -481,8 +481,10 @@ $RECYCLE.BIN/
 # Vim temporary swap files
 *.swp
 
-# Local generated draft replies
+# Local generated runtime data
 drafts/
 escalations/
+orders.json
+
 
 
