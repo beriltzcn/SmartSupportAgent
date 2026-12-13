@@ -49,7 +49,7 @@ const string systemPrompt = """
     2. If the customer requests a return, always check return eligibility.
     3. If the customer wants to cancel an undelivered order, call PrepareOrderCancel.
     4. For address changes, damaged/broken items, billing issues, or anything outside your authority, call EscalateToHuman.
-    5. Prepare a polite, clear English reply draft based only on verified data and call PrepareDraftReply.
+    5. Prepare a polite, clear English reply draft based only on verified data and call PrepareDraftReply (pass the orderId if one was discussed, or 'None').
     6. Never fabricate any information that does not exist in the system.
     """;
 
@@ -87,10 +87,10 @@ app.MapPost("/api/chat", async (ChatRequest request) =>
 // 2. Draft approval and rejection endpoints
 app.MapPost("/api/drafts/approve", () =>
 {
-    var file = tools.ApproveAndSaveDraft();
-    return file is null
-        ? Results.BadRequest(new { message = "No pending reply draft." })
-        : Results.Ok(new { message = $"Draft approved and saved to '{file}'." });
+    var (success, message) = tools.ApproveAndSaveDraft();
+    return success
+        ? Results.Ok(new { message })
+        : Results.Conflict(new { message });
 });
 
 app.MapPost("/api/drafts/reject", () =>

@@ -12,8 +12,12 @@ public sealed record OrderInfo(
     bool IsDelivered);
 
 public sealed record PendingDraft(
+    string OrderId,
     string Recipient,
     string Category,
+    string Evidence,
+    string? CapturedStatus,
+    DateTime CreatedAtUtc,
     string ReplyText);
 
 public sealed record PendingCancel(
@@ -31,7 +35,7 @@ public class SupportTools
 {
     private const string OrdersFile = "orders.json";
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
-    private readonly Dictionary<string, OrderInfo> Orders;
+    private Dictionary<string, OrderInfo> Orders;
 
     public SupportTools()
     {
@@ -49,6 +53,7 @@ public class SupportTools
         [Description("The order ID, e.g., ORD-101")] string orderId)
     {
         ToolLogs.Add($"GetOrderById({orderId})");
+        Orders = LoadOrders();
 
         if (!Orders.TryGetValue(orderId.Trim(), out var order))
             return $"Order '{orderId}' was not found in the system.";
@@ -61,6 +66,7 @@ public class SupportTools
         [Description("The order ID, e.g., ORD-102")] string orderId)
     {
         ToolLogs.Add($"CheckReturnEligibility({orderId})");
+        Orders = LoadOrders();
 
         if (!Orders.TryGetValue(orderId.Trim(), out var order))
             return $"Order '{orderId}' was not found.";
@@ -74,15 +80,44 @@ public class SupportTools
             : $"{order.OrderId} was delivered {daysPassed:0} days ago. The 14-day return window has EXPIRED.";
     }
 
-    [Description("Prepares a customer reply draft and submits it for human approval.")]
+    [Description("Prepares a customer reply draft with verified order evidence and submits it for human approval.")]
     public string PrepareDraftReply(
+        [Description("Related order ID (e.g., ORD-102), or 'None' if no order was referenced")] string orderId,
         [Description("Customer name or email address")] string recipient,
         [Description("Category: Shipping, Return, Billing, or Other")] string category,
         [Description("Polite and clear reply message for the customer")] string replyText)
     {
-        ToolLogs.Add($"PrepareDraftReply({recipient}, {category})");
-        LatestDraft = new PendingDraft(recipient, category, replyText);
-        return "Reply draft created and submitted for user approval in the UI.";
+        ToolLogs.Add($"PrepareDraftReply({orderId}, {recipient}, {category})");
+        Orders = LoadOrders();
+
+        var normalizedId = string.IsNullOrWhiteSpace(orderId) ? "None" : orderId.Trim();
+        string evidence;
+        string? capturedStatus = null;
+
+        if (!normalizedId.Equals("None", StringComparison.OrdinalIgnoreCase) &&
+            Orders.TryGetValue(normalizedId, out var order))
+        {
+            normalizedId = order.OrderId;
+            capturedStatus = order.Status;
+            var daysPassed = (DateTime.Today - order.OrderDate).TotalDays;
+
+            var eligibility = order.Status.Contains("Cancelled", StringComparison.OrdinalIgnoreCase)
+                ? "Order is cancelled"
+                : !order.IsDelivered
+                    ? "Not delivered yet (eligible for cancellation, not return)"
+                    : daysPassed <= 14
+                        ? $"Eligible for 14-day return ({daysPassed:0} days old)"
+                        : $"14-day return window expired ({daysPassed:0} days old)";
+
+            evidence = $"Status: {order.Status} | Order Date: {order.OrderDate:yyyy-MM-dd} | {eligibility}";
+        }
+        else
+        {
+            evidence = "No matching order record in orders.json.";
+        }
+
+        LatestDraft = new PendingDraft(normalizedId, recipient, category, evidence, capturedStatus, DateTime.UtcNow, replyText);
+        return "Reply draft created with verified evidence and submitted for user approval in the UI.";
     }
 
     [Description("Prepares a cancellation request for an undelivered order and submits it for human approval.")]
@@ -91,6 +126,7 @@ public class SupportTools
         [Description("The customer's reason for cancellation")] string reason)
     {
         ToolLogs.Add($"PrepareOrderCancel({orderId})");
+        Orders = LoadOrders();
 
         if (!Orders.TryGetValue(orderId.Trim(), out var order))
             return $"Order '{orderId}' was not found.";
@@ -124,23 +160,44 @@ public class SupportTools
 
     // --- Called by UI buttons only (not exposed as AI tools) ---
 
-    public string? ApproveAndSaveDraft()
+    public (bool Success, string Message) ApproveAndSaveDraft()
     {
         if (LatestDraft is null)
-            return null;
+            return (false, "No pending reply draft.");
+
+        // Re-check live order status before saving in case it changed while waiting in queue
+        if (LatestDraft.CapturedStatus is not null)
+        {
+            Orders = LoadOrders();
+            if (!Orders.TryGetValue(LatestDraft.OrderId, out var currentOrder))
+            {
+                LatestDraft = null;
+                return (false, "Stale draft blocked: The referenced order no longer exists. Please generate a new reply.");
+            }
+
+            if (!string.Equals(currentOrder.Status, LatestDraft.CapturedStatus, StringComparison.OrdinalIgnoreCase))
+            {
+                var oldStatus = LatestDraft.CapturedStatus;
+                LatestDraft = null;
+                return (false, $"Stale draft blocked: Order {currentOrder.OrderId} status changed from '{oldStatus}' to '{currentOrder.Status}' while waiting for approval. Please generate a fresh reply.");
+            }
+        }
 
         Directory.CreateDirectory("drafts");
         var fileName = Path.Combine("drafts", $"{DateTime.Now:yyyyMMdd_HHmmss}_{LatestDraft.Category}.txt");
-        File.WriteAllText(fileName, $"To: {LatestDraft.Recipient}\nCategory: {LatestDraft.Category}\n\n{LatestDraft.ReplyText}");
+        File.WriteAllText(
+            fileName,
+            $"Order: {LatestDraft.OrderId}\nTo: {LatestDraft.Recipient}\nCategory: {LatestDraft.Category}\nEvidence: {LatestDraft.Evidence}\n\n{LatestDraft.ReplyText}");
 
         LatestDraft = null;
-        return fileName;
+        return (true, $"Draft approved and saved to '{fileName}'.");
     }
 
     public void DiscardDraft() => LatestDraft = null;
 
     public string? ApproveCancel()
     {
+        Orders = LoadOrders();
         if (LatestCancel is null || !Orders.TryGetValue(LatestCancel.OrderId, out var order))
             return null;
 

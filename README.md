@@ -14,7 +14,7 @@ A .NET 10 customer support AI agent built with ASP.NET Core Minimal API, `Micros
 - **5 AI Tools (`SupportTools.cs`):**
   - `GetOrderById`: Retrieves customer, product, shipping status, and order date.
   - `CheckReturnEligibility`: Validates delivery status and the 14-day return window using deterministic C# rules.
-  - `PrepareDraftReply`: Prepares a polite English reply draft for user approval (`Approve & Save` writes to `drafts/`).
+  - `PrepareDraftReply`: Prepares a polite English reply draft alongside the verified `OrderId` and deterministic eligibility evidence (`Status`, `Order Date`, 14-day check). On approval (`Approve & Save`), it re-checks live `orders.json` status to block stale drafts if the order changed while waiting in the queue.
   - `PrepareOrderCancel`: Prepares a cancellation request for undelivered orders for user approval (`Approve Cancellation` updates `orders.json`).
   - `EscalateToHuman`: Creates an escalation ticket in `escalations/` for requests outside the agent's authority (e.g., address changes, damaged items, billing issues).
 

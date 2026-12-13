@@ -123,6 +123,16 @@
             white-space: pre-wrap;
         }
 
+        .evidence-box {
+            margin-top: 8px;
+            padding: 8px 10px;
+            background: #fff;
+            border: 1px solid #e5e7eb;
+            border-radius: 6px;
+            font-size: 12px;
+            color: #374151;
+        }
+
         .box-cancel {
             background: #fff7ed;
             border: 1px solid #fb923c;
@@ -217,10 +227,13 @@
           : "No tools executed.";
 
         if (data.draft) {
+          const createdTime = new Date(data.draft.createdAtUtc).toLocaleTimeString();
           draftArea.innerHTML = `
-            <div id="draftBox"><b>To:</b> ${data.draft.recipient}
+            <div id="draftBox"><b>Order ID:</b> ${data.draft.orderId}
+<b>To:</b> ${data.draft.recipient}
 <b>Category:</b> ${data.draft.category}
-
+<b>Prepared:</b> ${createdTime}
+<div class="evidence-box"><b>Verified Evidence:</b> ${data.draft.evidence}</div>
 ${data.draft.replyText}</div>
             <div class="row" style="margin-top: 10px;">
               <button class="btn-approve" onclick="approveDraft()">Approve &amp; Save</button>
@@ -254,6 +267,10 @@ ${data.draft.replyText}</div>
     async function approveDraft() {
       const res = await fetch("/api/drafts/approve", { method: "POST" });
       const data = await res.json();
+      if (!res.ok) {
+        draftArea.innerHTML = `<div class="box-escalation">${data.message}</div>`;
+        return;
+      }
       draftArea.textContent = data.message;
     }
 
